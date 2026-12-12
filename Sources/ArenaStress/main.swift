@@ -28,6 +28,41 @@ func waitFor(_ timeout: Double, step: Double = 0.001, _ cond: () -> Bool) -> Boo
 func fmt(_ v: Double) -> String { String(format: "%.2f", v) }
 
 let args = CommandLine.arguments
+if let target = args.first(where: { $0.hasPrefix("--setup-project=") })?.dropFirst(16) {
+    // Import muzyki do projektu bez UI: --pad=ścieżka::Nazwa (kolejno pady 1–12), --playlist=ścieżka::Nazwa
+    let dir = URL(fileURLWithPath: String(target), isDirectory: true)
+    let pc = AppController(projectURL: dir, startEngine: false)
+    pc.isLocked = false
+    func parse(_ a: String, _ prefix: String) -> (URL, String) {
+        let parts = String(a.dropFirst(prefix.count)).components(separatedBy: "::")
+        let u = URL(fileURLWithPath: parts[0])
+        return (u, parts.count > 1 ? parts[1] : u.deletingPathExtension().lastPathComponent)
+    }
+    for (i, a) in args.filter({ $0.hasPrefix("--pad=") }).enumerated() where i < Project.padCount {
+        let (u, name) = parse(a, "--pad=")
+        pc.assignFiles([u], toPad: i)
+        pc.project.pads[i]?.name = name
+    }
+    if let n = args.first(where: { $0.hasPrefix("--playlist-name=") })?.dropFirst(16) {
+        pc.project.playlists[0].name = String(n)
+    }
+    let pid = pc.project.playlists[0].id
+    for a in args.filter({ $0.hasPrefix("--playlist=") }) {
+        let (u, name) = parse(a, "--playlist=")
+        pc.addFilesToPlaylist([u], playlistID: pid)
+        let last = pc.project.playlists[0].tracks.count - 1
+        if last >= 0 { pc.project.playlists[0].tracks[last].name = name }
+    }
+    pc.syncPreparation()
+    let ok = pc.waitUntilReady(timeout: 600)
+    pc.isLocked = true
+    pc.saveNow()
+    print("projekt: \(dir.path)")
+    print("pady: \(pc.project.pads.compactMap { $0?.name })")
+    print("playlista: \(pc.project.playlists[0].tracks.count) utworów, gotowe bufory \(pc.readyCount)/\(pc.totalCount), błędy \(pc.failedCount), RAM buforów \(pc.bufferBytes / 1_048_576) MB, ok=\(ok)")
+    for t in pc.project.allTracks { if case .failed(let m) = pc.loadStates[t.id] { print("BŁĄD: \(t.name): \(m)") } }
+    exit(pc.failedCount == 0 && ok ? 0 : 1)
+}
 if let demo = args.first(where: { $0.hasPrefix("--make-demo=") })?.dropFirst(12) {
     // Projekt demonstracyjny do sprawdzenia UI (tony syntetyczne).
     let dir = URL(fileURLWithPath: String(demo))
@@ -428,6 +463,69 @@ let c3 = AppController(projectURL: copyURL, startEngine: false)
 c3.autosave = false
 _ = c3.waitUntilReady(timeout: 120)
 check(c3.failedCount == 1 && c3.readyCount == c3.totalCount - 1, "Brakujący plik oznaczony jako błąd, pozostałe gotowe (\(c3.readyCount)/\(c3.totalCount))")
+
+// MARK: - H: zestawy padów i pady stałe
+
+log("")
+log("## H. Zestawy padów i pady stałe")
+do {
+    let legacy = #"{"version":1,"pads":[{"id":"7A1C6F4E-1111-4222-8333-944455556666","fileName":"a.wav","name":"Stary","colorIndex":2,"volume":1,"regionStart":0}],"playlists":[],"settings":{"duckLevel":0.25,"fadeOutSeconds":2.5,"masterVolume":1}}"#
+    let lp = try? JSONDecoder().decode(Project.self, from: Data(legacy.utf8))
+    check(lp?.banks.count == 1 && lp?.pads[0]?.name == "Stary" && lp?.pads.count == 12,
+          "Projekt w starym formacie wczytuje się jako „Zestaw 1”")
+}
+c.isLocked = false
+let bank1 = c.project.pads
+for i in 0..<3 { c.setPinned(i, true) }
+check(c.project.pinnedSlots == [0, 1, 2] && c.project.pads.map { $0?.id } == bank1.map { $0?.id },
+      "Przypięcie Q W E nie zmienia widocznych padów")
+c.addBank()
+check(c.project.banks.count == 2 && c.project.currentBank == 1, "Nowy zestaw dodany i wybrany")
+check((0..<3).allSatisfy { c.project.pads[$0]?.id == bank1[$0]?.id } && (3..<12).allSatisfy { c.project.pads[$0] == nil },
+      "W nowym zestawie pady stałe są te same, pozostałe 9 puste")
+c.assignFiles([files[2]], toPad: 3)
+let newID = c.project.pads[3]?.id
+check(c.waitUntilReady(timeout: 60) && c.allReady, "Utwór w zestawie 2 zdekodowany do RAM (\(c.readyCount)/\(c.totalCount))")
+_ = key(KeyMap.padKeyCodes[3])
+check(c.engine.nowPlaying()?.prepared.key == c.preparedAudio(for: newID!)?.key, "Klawisz R gra pad z zestawu 2")
+let tokPlaying = c.engine.nowPlaying()?.token
+_ = key(KeyMap.arrowLeft)
+check(c.project.currentBank == 0, "← przełącza na zestaw 1")
+check(c.engine.nowPlaying()?.token == tokPlaying, "Przełączenie zestawu nie przerywa grającego utworu")
+_ = key(KeyMap.padKeyCodes[3])
+check(c.engine.nowPlaying()?.prepared.key == c.preparedAudio(for: bank1[3]!.id)?.key, "Klawisz R gra pad z zestawu 1")
+_ = key(KeyMap.padKeyCodes[0])
+let pinKey1 = c.engine.nowPlaying()?.prepared.key
+_ = key(KeyMap.arrowRight)
+_ = key(KeyMap.padKeyCodes[0])
+check(c.project.currentBank == 1 && c.engine.nowPlaying()?.prepared.key == pinKey1, "Pad stały Q gra to samo w obu zestawach")
+_ = key(KeyMap.arrowRight)
+check(c.project.currentBank == 0, "→ za ostatnim zestawem wraca do pierwszego")
+var switches = 0
+for k in 0..<200 {
+    _ = key(k % 2 == 0 ? KeyMap.arrowRight : KeyMap.arrowLeft)
+    _ = key(KeyMap.padKeyCodes[k % 12])
+    switches += 1
+}
+check(c.engine.voiceCounts().playing <= 1, "200× przełączenie zestawu + pad: najwyżej jeden grający głos")
+c.stopAll()
+check(c.saveNow(), "Zapis projektu z zestawami")
+let c4 = AppController(projectURL: c.projectURL, startEngine: false)  // po „Zapisz jako” c pracuje na kopii
+c4.autosave = false
+check(c4.project.banks == c.project.banks && c4.project.pinnedSlots == [0, 1, 2] && c4.project.pinnedPads == c.project.pinnedPads,
+      "Zestawy i pady stałe zachowane po ponownym otwarciu")
+c.isLocked = true
+let banksBefore = c.project.banks.count
+c.addBank(); c.setPinned(5, true)
+c.stepBank(1)
+check(c.project.banks.count == banksBefore && !c.project.isPinned(5) && c.project.currentBank == 1,
+      "Tryb meczu: przełączanie zestawów działa, dodawanie i przypinanie zablokowane")
+c.stepBank(1)
+c.isLocked = false
+c.removeBank(1)
+check(c.project.banks.count == 1 && c.project.currentBank == 0 && c.project.pads[3]?.id == bank1[3]?.id, "Usunięcie zestawu 2")
+for i in 0..<3 { c.setPinned(i, false) }
+check(c.project.pinnedSlots.isEmpty && c.project.pads.map { $0?.id } == bank1.map { $0?.id }, "Odpięcie przywraca pady do zestawu")
 
 // MARK: - G: blokada edycji
 

@@ -114,6 +114,10 @@ struct LDevArenaDJApp: App {
                 Button("Pauza / wznów (G)") { appController.togglePause() }
                 Button("Przyciszenie (B)") { appController.toggleDuck() }
                 Button("Playlista: następny (N)") { appController.playlistNext() }
+                Divider()
+                Button("Poprzedni zestaw padów (←)") { appController.stepBank(-1) }
+                Button("Następny zestaw padów (→)") { appController.stepBank(1) }
+                Button("Nowy zestaw padów") { appController.addBank() }
             }
         }
     }

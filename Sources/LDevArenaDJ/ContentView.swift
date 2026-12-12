@@ -11,6 +11,7 @@ struct ContentView: View {
             HStack(alignment: .top, spacing: 10) {
                 VStack(spacing: 10) {
                     NowPlayingPanel(transport: c.transport)
+                    BankBar()
                     PadGrid()
                     TransportBar()
                 }

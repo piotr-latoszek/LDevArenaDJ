@@ -20,6 +20,13 @@ Test automatyczny: `swift build -c release --product ArenaStress && .build/relea
 5. **⌘L — blokada (tryb MECZ)**. W trybie meczu kliknięcie padu odtwarza, edycja i import są zablokowane,
    a zamknięcie aplikacji wymaga potwierdzenia.
 
+### Zestawy padów i pady stałe
+Pasek **ZESTAW** nad padami przełącza zestawy (kliknięcie albo **← / →**, także w trybie meczu;
+przełączenie nie przerywa grającego utworu). **+ Nowy zestaw** dodaje pusty zestaw, prawy klik na nazwie
+zestawu: zmiana nazwy, usunięcie. Prawy klik na padzie → „Przypnij — stały we wszystkich zestawach”:
+taki pad (ikona pinezki) jest ten sam w każdym zestawie. Bufory wszystkich zestawów są w RAM,
+więc pierwszy klik w nowym zestawie gra od razu.
+
 Projekt zapisuje się automatycznie po każdej zmianie. ⇧⌘S tworzy kopię projektu razem z muzyką
 (np. na pendrive jako zapas), ⌘O otwiera projekt (folder `.ldarena`).
 
@@ -33,6 +40,7 @@ Projekt zapisuje się automatycznie po każdej zmianie. ⇧⌘S tworzy kopię pr
 | G | pauza / wznów |
 | B | przyciszenie na czas mówienia: krótko = włącz/wyłącz, przytrzymaj = tylko na czas trzymania |
 | N | playlista: start / następny utwór |
+| ← / → | poprzedni / następny zestaw padów (pady stałe zostają) |
 | ⌘L | blokada edycji (tryb meczu) |
 | ⌘T | test wyjścia audio |
 

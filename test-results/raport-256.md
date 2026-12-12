@@ -1,13 +1,13 @@
 # LDev Arena DJ — raport testu automatycznego
-Data: 2026-12-11 21:32:21 +0000
+Data: 2026-12-12 08:13:09 +0000
 
 ## Przygotowanie plików testowych
-  prawdziwy MP3 z dysku (utwór ok. 4 min)
+  prawdziwy MP3 z dysku (nazwa pominięta w raporcie)
   12 plików (WAV 16 bit, AIFF 24 bit, AAC/M4A, MP3; 22,05–96 kHz; mono/stereo; 0,6 s – 150 s)
 
 ## Bufory
-  ✅ Wszystkie 16 utworów zdekodowane do RAM (16/16) w 0.48 s
-  Bufory: 56 MB, proces: 72 MB
+  ✅ Wszystkie 16 utworów zdekodowane do RAM (16/16) w 0.44 s
+  Bufory: 56 MB, proces: 67 MB
   pad 1: 01 gwizdek — 0.60 s, całość w RAM, 289 KB
   pad 2: 02 punkt — 2.50 s, całość w RAM, 1001 KB
   pad 3: 03 as — 4.00 s, całość w RAM, 1564 KB
@@ -27,28 +27,28 @@ Data: 2026-12-11 21:32:21 +0000
   Urządzenie: Głośniki (MacBook Pro), 48000 Hz, bufor IO 256 ramek (5.33 ms)
   Deklarowana latencja urządzenia: 15.83 ms, safety offset: 1.54 ms
   ✅ Silnik audio działa
-  ✅ Render notify aktywny (148 cykli)
+  ✅ Render notify aktywny (143 cykli)
 
 ## A. 1000 kolejnych wywołań odtwarzania — pomiar opóźnienia
   Wywołanie → pierwsza próbka w buforze wyjściowym urządzenia (n=1000):
-    min 9.55 ms · mediana 11.03 ms · p95 11.59 ms · maks. 11.76 ms
-    + deklarowana latencja sprzętowa 15.83 ms ⇒ szac. do głośnika: mediana 26.87 ms, maks. 27.60 ms
+    min 8.02 ms · mediana 10.98 ms · p95 11.58 ms · maks. 11.66 ms
+    + deklarowana latencja sprzętowa 15.83 ms ⇒ szac. do głośnika: mediana 26.82 ms, maks. 27.50 ms
   ✅ Maksymalne opóźnienie programowe < 20 ms
   ⚠️ Maksymalne opóźnienie z deklarowaną latencją sprzętu < 20 ms — urządzenie „Głośniki (MacBook Pro)” samo deklaruje 15.83 ms latencji
-    pad 1 (01 gwizdek): mediana 11.03 ms, maks. 11.76 ms
-    pad 2 (02 punkt): mediana 10.97 ms, maks. 11.64 ms
-    pad 3 (03 as): mediana 11.11 ms, maks. 11.62 ms
-    pad 4 (04 blok): mediana 11.04 ms, maks. 11.63 ms
-    pad 5 (05 czas): mediana 11.10 ms, maks. 11.62 ms
-    pad 6 (06 challenge): mediana 11.01 ms, maks. 11.64 ms
-    pad 7 (07 set): mediana 11.04 ms, maks. 11.66 ms
-    pad 8 (08 mecz): mediana 11.10 ms, maks. 11.64 ms
-    pad 9 (09 kibice): mediana 11.08 ms, maks. 11.62 ms
-    pad 10 (10 dlugi): mediana 11.03 ms, maks. 11.64 ms
-    pad 11 (11 dlugi2): mediana 10.94 ms, maks. 11.66 ms
-    pad 12 (12 prawdziwy MP3): mediana 10.96 ms, maks. 11.59 ms
-  Diagnostyka — wywołanie → callback renderu z dźwiękiem: mediana 4.12 ms, maks. 4.91 ms
-  Czas samego wywołania triggerPad (wątek główny): mediana 120.04 µs, maks. 521.38 µs
+    pad 1 (01 gwizdek): mediana 10.95 ms, maks. 11.58 ms
+    pad 2 (02 punkt): mediana 10.93 ms, maks. 11.66 ms
+    pad 3 (03 as): mediana 10.93 ms, maks. 11.63 ms
+    pad 4 (04 blok): mediana 11.03 ms, maks. 11.65 ms
+    pad 5 (05 czas): mediana 11.02 ms, maks. 11.66 ms
+    pad 6 (06 challenge): mediana 10.98 ms, maks. 11.64 ms
+    pad 7 (07 set): mediana 11.03 ms, maks. 11.66 ms
+    pad 8 (08 mecz): mediana 11.09 ms, maks. 11.66 ms
+    pad 9 (09 kibice): mediana 10.97 ms, maks. 11.66 ms
+    pad 10 (10 dlugi): mediana 10.93 ms, maks. 11.65 ms
+    pad 11 (11 dlugi2): mediana 10.97 ms, maks. 11.66 ms
+    pad 12 (12 prawdziwy MP3): mediana 11.01 ms, maks. 11.65 ms
+  Diagnostyka — wywołanie → callback renderu z dźwiękiem: mediana 4.08 ms, maks. 4.83 ms
+  Czas samego wywołania triggerPad (wątek główny): mediana 69.42 µs, maks. 442.46 µs
   ✅ Brak pominiętych wyzwoleń (pominięte: 0)
   ✅ Zmierzono 1000/1000 wyzwoleń
 
@@ -57,17 +57,17 @@ Data: 2026-12-11 21:32:21 +0000
   ✅ Nigdy więcej niż 1 aktywny (słyszalny) dźwięk naraz (naruszenia: 0)
   Maks. jednocześnie: grające 1, wygaszane (40 ms) 4, pauza 1
   ✅ Wygaszane ogony (40 ms) ograniczone pulą 4 głosów (maks. 4)
-  ✅ Po STOP cisza w ciągu 0.00 ms
+  ✅ Po STOP cisza w ciągu 5.55 ms
   ✅ Po STOP wszystkie głosy wolne
-  Pamięć procesu przed: 71 MB, po: 72 MB (zmiana 0.83 MB)
+  Pamięć procesu przed: 67 MB, po: 67 MB (zmiana 0.55 MB)
   ✅ Brak niekontrolowanego wzrostu pamięci (< 30 MB po 2000 wyzwoleniach ze streamingiem)
-  Kolejne 1000 wyzwoleń: zmiana pamięci -0.03 MB
+  Kolejne 1000 wyzwoleń: zmiana pamięci 0.25 MB
   ✅ Pamięć stabilna przy kolejnych seriach
 
 ## C. Streaming długiego utworu — ciągłość i koniec
   ✅ Fragment 12 s z bufora 2 s + streaming po 1 s
   ✅ Zdarzenie końca utworu dotarło
-  ✅ Czas odtwarzania 12.03 s (oczekiwane 12 s)
+  ✅ Czas odtwarzania 12.02 s (oczekiwane 12 s)
   ✅ Ciągłość: 575998 ramek z dźwiękiem z 576000 (bez dziur)
 
 ## D. Skróty klawiaturowe i awaryjny STOP
@@ -76,9 +76,9 @@ Data: 2026-12-11 21:32:21 +0000
   ✅ Autopowtarzanie klawisza ignorowane
   ✅ ⌘+klawisz nie wyzwala padu (przekazany do menu)
   ✅ Spacja = STOP: wszystkie głosy zatrzymane natychmiast
-  ✅ Spacja: cisza na wyjściu po 8.27 ms
+  ✅ Spacja: cisza na wyjściu po 8.82 ms
   ✅ Esc = STOP: wszystkie głosy zatrzymane natychmiast
-  ✅ Esc: cisza na wyjściu po 7.82 ms
+  ✅ Esc: cisza na wyjściu po 10.81 ms
   ✅ STOP działa także w pauzie
   ✅ STOP przerywa trwający fade-out
   ✅ G = pauza (czas stoi)
@@ -102,6 +102,25 @@ Data: 2026-12-11 21:32:21 +0000
   ✅ „Zapisz jako” kopiuje muzykę (12 plików)
   ✅ Po „Zapisz jako” bufory gotowe z nowej lokalizacji
   ✅ Brakujący plik oznaczony jako błąd, pozostałe gotowe (15/16)
+
+## H. Zestawy padów i pady stałe
+  ✅ Projekt w starym formacie wczytuje się jako „Zestaw 1”
+  ✅ Przypięcie Q W E nie zmienia widocznych padów
+  ✅ Nowy zestaw dodany i wybrany
+  ✅ W nowym zestawie pady stałe są te same, pozostałe 9 puste
+  ✅ Utwór w zestawie 2 zdekodowany do RAM (17/17)
+  ✅ Klawisz R gra pad z zestawu 2
+  ✅ ← przełącza na zestaw 1
+  ✅ Przełączenie zestawu nie przerywa grającego utworu
+  ✅ Klawisz R gra pad z zestawu 1
+  ✅ Pad stały Q gra to samo w obu zestawach
+  ✅ → za ostatnim zestawem wraca do pierwszego
+  ✅ 200× przełączenie zestawu + pad: najwyżej jeden grający głos
+  ✅ Zapis projektu z zestawami
+  ✅ Zestawy i pady stałe zachowane po ponownym otwarciu
+  ✅ Tryb meczu: przełączanie zestawów działa, dodawanie i przypinanie zablokowane
+  ✅ Usunięcie zestawu 2
+  ✅ Odpięcie przywraca pady do zestawu
 
 ## G. Blokada edycji podczas meczu
   ✅ Import, usuwanie i edycja zablokowane

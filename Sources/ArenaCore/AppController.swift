@@ -27,6 +27,8 @@ public enum KeyAction: Equatable {
     case pause
     case duck
     case next
+    case bankPrev
+    case bankNext
 }
 
 /// Mapa klawiszy według kodów fizycznych (niezależna od układu klawiatury).
@@ -42,6 +44,8 @@ public enum KeyMap {
     public static let keyG: UInt16 = 5
     public static let keyB: UInt16 = 11
     public static let keyN: UInt16 = 45
+    public static let arrowLeft: UInt16 = 123
+    public static let arrowRight: UInt16 = 124
 
     public static func action(for keyCode: UInt16) -> KeyAction? {
         if let i = padKeyCodes.firstIndex(of: keyCode) { return .pad(i) }
@@ -52,6 +56,8 @@ public enum KeyMap {
         case keyG: return .pause
         case keyB: return .duck
         case keyN: return .next
+        case arrowLeft: return .bankPrev
+        case arrowRight: return .bankNext
         default: return nil
         }
     }
@@ -64,6 +70,7 @@ public enum KeyMap {
         ("G", "Pauza / wznów"),
         ("B", "Przyciszenie: naciśnij = włącz/wyłącz, przytrzymaj = na czas mówienia"),
         ("N", "Playlista: start / następny"),
+        ("← / →", "Poprzedni / następny zestaw padów (pady stałe zostają)"),
         ("⌘L", "Blokada edycji (tryb meczu)"),
         ("⌘T", "Test wyjścia audio"),
         ("⌘S / ⇧⌘S / ⌘O / ⌘N", "Zapisz / Zapisz jako / Otwórz / Nowy projekt"),
@@ -86,6 +93,7 @@ public final class TransportModel: ObservableObject {
     @Published public var levelL: Float = -80
     @Published public var levelR: Float = -80
     @Published public var source: PlaySource?
+    @Published public var trackID: UUID?
     public init() {}
     public var remaining: Double { max(0, duration - elapsed) }
 }
@@ -507,6 +515,8 @@ public final class AppController: ObservableObject {
         case .fadeOut: fadeOut()
         case .pause: togglePause()
         case .next: playlistNext(eventTime: timestamp)
+        case .bankPrev: stepBank(-1)
+        case .bankNext: stepBank(1)
         case .duck:
             duckWasOnBeforeKey = isDucked
             duckKeyDownAt = timestamp ?? ProcessInfo.processInfo.systemUptime
@@ -592,6 +602,56 @@ public final class AppController: ObservableObject {
     public func movePad(from: Int, to: Int) {
         guard !isLocked, from != to, project.pads.indices.contains(from), project.pads.indices.contains(to) else { return }
         project.pads.swapAt(from, to)
+    }
+
+    // MARK: - Zestawy padów
+
+    public var currentBankName: String { project.banks[project.currentBank].name }
+
+    /// Przełączenie zestawu — działa także w trybie meczu; nie przerywa tego, co gra.
+    public func selectBank(_ i: Int) {
+        guard project.banks.indices.contains(i), i != project.currentBank else { return }
+        project.currentBank = i
+    }
+
+    /// Następny / poprzedni zestaw (zawija się w kółko).
+    public func stepBank(_ d: Int) {
+        let n = project.banks.count
+        guard n > 1 else {
+            if d != 0 { banner = isLocked ? "Jest tylko jeden zestaw padów" : "Jest tylko jeden zestaw — dodaj kolejny przyciskiem +" }
+            return
+        }
+        selectBank(((project.currentBank + d) % n + n) % n)
+    }
+
+    public func addBank() {
+        guard !isLocked else { banner = "Tryb meczu — edycja zablokowana (⌘L)"; return }
+        guard project.banks.count < Project.maxBanks else { banner = "Maksymalnie \(Project.maxBanks) zestawów"; return }
+        var p = project
+        p.banks.append(PadBank(name: "Zestaw \(p.banks.count + 1)"))
+        p.currentBank = p.banks.count - 1
+        project = p
+        selection = nil
+    }
+
+    public func removeBank(_ i: Int) {
+        guard !isLocked, project.banks.count > 1, project.banks.indices.contains(i) else { return }
+        var p = project
+        p.banks.remove(at: i)
+        p.currentBank = min(p.currentBank > i ? p.currentBank - 1 : p.currentBank, p.banks.count - 1)
+        project = p
+        selection = nil
+    }
+
+    public func renameBank(_ i: Int, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !isLocked, !n.isEmpty, project.banks.indices.contains(i) else { return }
+        project.banks[i].name = n
+    }
+
+    public func setPinned(_ slot: Int, _ on: Bool) {
+        guard !isLocked else { banner = "Tryb meczu — edycja zablokowana (⌘L)"; return }
+        project.setPinned(slot, on)
     }
 
     public func removePlaylistItems(_ playlistID: UUID, at offsets: IndexSet) {
@@ -723,6 +783,7 @@ public final class AppController: ObservableObject {
                 transport.title = info?.0.name ?? "—"
                 transport.colorIndex = info?.0.colorIndex ?? 0
                 transport.source = info?.1
+                transport.trackID = info?.0.id
                 transport.subtitle = subtitle(for: info?.1)
                 transport.peaks = np.prepared.peaks
                 let fd = max(0.001, np.prepared.fileDuration)
@@ -748,7 +809,9 @@ public final class AppController: ObservableObject {
 
     private func subtitle(for s: PlaySource?) -> String {
         switch s {
-        case .pad(let i): return "PAD \(i + 1) · klawisz \(KeyMap.padKeyLabels[i])"
+        case .pad(let i):
+            let where_ = project.isPinned(i) ? "pad stały" : (project.banks.indices.contains(project.currentBank) ? project.banks[project.currentBank].name : "")
+            return "PAD \(i + 1) · klawisz \(KeyMap.padKeyLabels[i]) · \(where_)"
         case .playlist(let pid, let idx):
             let pl = project.playlists.first { $0.id == pid }
             return "PLAYLISTA „\(pl?.name ?? "")” · \(idx + 1)/\(pl?.tracks.count ?? 0)"
