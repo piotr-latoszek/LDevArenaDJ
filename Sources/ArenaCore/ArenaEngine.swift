@@ -29,7 +29,8 @@ public final class ArenaEngine: @unchecked Sendable {
         let to: Float
         let startNs: UInt64
         let durationNs: UInt64
-        let stopAtEnd: Bool
+        enum End { case none, stop, pause }
+        let end: End
     }
 
     struct Stream {
@@ -285,16 +286,19 @@ public final class ArenaEngine: @unchecked Sendable {
                 v.state = .fading
                 addRampLocked(.voice(v.index, v.gen), from: v.player.volume, to: 0,
                               seconds: switchFadeSeconds, stop: true)
-            case .paused:
-                silenceLocked(v)
-            default: break
+            case .fading where isPauseRampLocked(v):
+                // utwór wyciszany do pauzy: dokończ w 40 ms i zaparkuj (nowy dźwięk gra sam)
+                addRampLocked(.voice(v.index, v.gen), from: v.player.volume, to: 0,
+                              seconds: switchFadeSeconds, stop: false, pause: true)
+            default: break   // zaparkowany (pauza) zostaje — G go wznowi
             }
         }
         // 2) najdawniej używany wolny głos
         var voice = voices.filter { $0.state == .idle }.min { $0.token < $1.token }
         if voice == nil {
-            // skrajnie szybkie wyzwalanie: przejmij najstarszy wygaszany/uzbrajany głos
-            let v = voices.min { $0.token < $1.token }!
+            // skrajnie szybkie wyzwalanie: przejmij najstarszy wygaszany/uzbrajany głos (zaparkowany na końcu)
+            let pool = voices.filter { $0.state != .paused }
+            let v = (pool.isEmpty ? voices : pool).min { $0.token < $1.token }!
             v.gen &+= 1
             v.player.stop()
             safePlay(v.player)
@@ -336,38 +340,72 @@ public final class ArenaEngine: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Wyciszenie aktualnego dźwięku w zadanym czasie, potem stop.
+    /// Płynne wyciszenie bieżącego dźwięku, a na końcu pauza (utwór zostaje „zaparkowany”, G go wznawia).
     public func fadeOut(seconds: Double) {
         lock.lock()
         defer { lock.unlock() }
-        for v in voices {
-            if v.state == .playing {
-                v.state = .fading
-                addRampLocked(.voice(v.index, v.gen), from: v.player.volume, to: 0, seconds: seconds, stop: true)
-            } else if v.state == .paused {
-                silenceLocked(v)
-            }
+        for v in voices where v.state == .playing {
+            v.state = .fading
+            addRampLocked(.voice(v.index, v.gen), from: v.player.volume, to: 0, seconds: seconds, stop: false, pause: true)
         }
     }
 
-    /// Pauza / wznowienie bieżącego dźwięku. Zwraca nowy stan pauzy (nil = nic nie gra).
+    /// Pauza / wznowienie. Jeśli jest zaparkowany utwór — wznawia go (to, co gra, wygasza się w 40 ms).
+    /// W trakcie fade-outu do pauzy — anuluje wyciszanie. Zwraca nowy stan pauzy (nil = nic do zrobienia).
     @discardableResult
     public func togglePause() -> Bool? {
         lock.lock()
         defer { lock.unlock() }
-        guard let v = voices.filter({ $0.state == .playing || $0.state == .paused }).max(by: { $0.token < $1.token }) else {
-            return nil
-        }
-        if v.state == .playing {
-            v.player.pause()
-            v.accumulated += Double(HostClock.nowNanos() &- v.startNs) / 1e9
-            v.state = .paused
-            return true
-        } else {
-            safePlay(v.player)
-            v.startNs = HostClock.nowNanos()
+        if let v = voices.first(where: { $0.state == .fading && isPauseRampLocked($0) }) {
+            for o in voices where o.state == .playing {
+                o.state = .fading
+                addRampLocked(.voice(o.index, o.gen), from: o.player.volume, to: 0, seconds: switchFadeSeconds, stop: true)
+            }
             v.state = .playing
+            addRampLocked(.voice(v.index, v.gen), from: v.player.volume, to: v.baseVolume, seconds: 0.15, stop: false)
             return false
+        }
+        if let parked = voices.first(where: { $0.state == .paused }) {
+            for o in voices where o.state == .playing {
+                o.state = .fading
+                addRampLocked(.voice(o.index, o.gen), from: o.player.volume, to: 0, seconds: switchFadeSeconds, stop: true)
+            }
+            resumeLocked(parked)
+            return false
+        }
+        guard let v = voices.filter({ $0.state == .playing }).max(by: { $0.token < $1.token }) else { return nil }
+        parkLocked(v)
+        return true
+    }
+
+    /// Czy jest zaparkowany (zapauzowany) utwór — token, do wyświetlenia „WZNÓW”.
+    public func parkedToken() -> UInt64? {
+        lock.lock()
+        defer { lock.unlock() }
+        return voices.first { $0.state == .paused }?.token
+    }
+
+    private func isPauseRampLocked(_ v: Voice) -> Bool {
+        ramps.contains { $0.target == .voice(v.index, v.gen) && $0.end == .pause }
+    }
+
+    /// Pauza głosu w miejscu. Zaparkowany może być tylko jeden — starszy znika.
+    private func parkLocked(_ v: Voice) {
+        for o in voices where o !== v && o.state == .paused { silenceLocked(o) }
+        ramps.removeAll { $0.target == .voice(v.index, v.gen) }
+        v.player.pause()
+        v.accumulated += Double(HostClock.nowNanos() &- v.startNs) / 1e9
+        v.state = .paused
+    }
+
+    private func resumeLocked(_ v: Voice) {
+        let from = v.player.volume
+        safePlay(v.player)
+        v.startNs = HostClock.nowNanos()
+        v.state = .playing
+        if from < v.baseVolume - 0.001 {
+            // po fade-oucie wraca płynnie (bez trzasku), ale szybko
+            addRampLocked(.voice(v.index, v.gen), from: from, to: v.baseVolume, seconds: 0.25, stop: false)
         }
     }
 
@@ -430,10 +468,12 @@ public final class ArenaEngine: @unchecked Sendable {
         }
     }
 
-    private func addRampLocked(_ t: Ramp.Target, from: Float, to: Float, seconds: Double, stop: Bool) {
+    private func addRampLocked(_ t: Ramp.Target, from: Float, to: Float, seconds: Double, stop: Bool,
+                               pause: Bool = false) {
+        let end: Ramp.End = pause ? .pause : (stop ? .stop : .none)
         ramps.removeAll { $0.target == t }
         ramps.append(Ramp(target: t, from: from, to: to, startNs: HostClock.nowNanos(),
-                          durationNs: UInt64(max(0.001, seconds) * 1e9), stopAtEnd: stop))
+                          durationNs: UInt64(max(0.001, seconds) * 1e9), end: end))
     }
 
     private func startFadeTimer() {
@@ -465,8 +505,10 @@ public final class ArenaEngine: @unchecked Sendable {
                 v.player.volume = value
                 if x < 1 {
                     keep.append(r)
-                } else if r.stopAtEnd {
+                } else if r.end == .stop {
                     silenceLocked(v)
+                } else if r.end == .pause, v.state == .fading {
+                    parkLocked(v)
                 }
             }
         }

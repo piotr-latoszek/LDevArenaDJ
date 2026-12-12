@@ -110,7 +110,7 @@ struct LDevArenaDJApp: App {
                 Button("Pomiar opóźnienia (30 kliknięć)") { appController.runLatencyMeasurement() }
                 Divider()
                 Button("STOP (Spacja / Esc)") { appController.stopAll() }
-                Button("Fade-out (T)") { appController.fadeOut() }
+                Button("Fade-out do pauzy (T)") { appController.fadeOut() }
                 Button("Pauza / wznów (G)") { appController.togglePause() }
                 Button("Przyciszenie (B)") { appController.toggleDuck() }
                 Button("Playlista: następny (N)") { appController.playlistNext() }

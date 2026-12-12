@@ -66,8 +66,8 @@ public enum KeyMap {
         ("Q W E R / A S D F / Z X C V", "Pady 1–12"),
         ("1 … 0  -  =", "Pady 1–12 (rząd cyfr)"),
         ("Spacja / Esc", "STOP (natychmiast)"),
-        ("T", "Fade-out"),
-        ("G", "Pauza / wznów"),
+        ("T", "Fade-out do pauzy (utwór czeka; G wznawia od tego miejsca)"),
+        ("G", "Pauza / wznów (wznawia też utwór wyciszony przez T, nawet po padach)"),
         ("B", "Przyciszenie: naciśnij = włącz/wyłącz, przytrzymaj = na czas mówienia"),
         ("N", "Playlista: start / następny"),
         ("← / →", "Poprzedni / następny zestaw padów (pady stałe zostają)"),
@@ -94,6 +94,8 @@ public final class TransportModel: ObservableObject {
     @Published public var levelR: Float = -80
     @Published public var source: PlaySource?
     @Published public var trackID: UUID?
+    /// Utwór zaparkowany w pauzie (np. po fade-oucie), który G wznowi — nil gdy brak.
+    @Published public var parkedTitle: String?
     public init() {}
     public var remaining: Double { max(0, duration - elapsed) }
 }
@@ -390,8 +392,8 @@ public final class AppController: ObservableObject {
             banner = "Pad \(i + 1) „\(t.name)” — bufor jeszcze nie gotowy"
             return false
         }
+        // playlistToken zostaje: zaparkowany utwór playlisty po wznowieniu (G) dalej przechodzi do następnego
         start(p, track: t, source: .pad(i), eventTime: eventTime)
-        playlistToken = nil
         return true
     }
 
@@ -444,7 +446,8 @@ public final class AppController: ObservableObject {
         pendingLatency = silent ? (trig, UInt64(Double(p.leadingSilenceFrames) / ArenaAudio.sampleRate * 1e9), nowNs) : nil
         tokenSources[tok] = (t, source)
         if tokenSources.count > 32 {
-            for k in tokenSources.keys.sorted().prefix(tokenSources.count - 16) { tokenSources[k] = nil }
+            let keep: Set<UInt64> = Set([engine.parkedToken(), playlistToken].compactMap { $0 })
+            for k in tokenSources.keys.sorted().prefix(tokenSources.count - 16) where !keep.contains(k) { tokenSources[k] = nil }
         }
         return tok
     }
@@ -458,7 +461,6 @@ public final class AppController: ObservableObject {
 
     public func fadeOut() {
         engine.fadeOut(seconds: project.settings.fadeOutSeconds)
-        playlistToken = nil
     }
 
     public func togglePause() { engine.togglePause() }
@@ -802,6 +804,9 @@ public final class AppController: ObservableObject {
             transport.elapsed = 0
             transport.source = nil
         }
+
+        let parked = engine.parkedToken().map { tokenSources[$0]?.0.name ?? "—" }
+        if transport.parkedTitle != parked { transport.parkedTitle = parked }
 
         meterTick += 1
         if meterTick % 30 == 0 { updateMemory() }

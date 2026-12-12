@@ -173,6 +173,18 @@ log("  \(files.count) plików (WAV 16 bit, AIFF 24 bit, AAC/M4A, MP3; 22,05–96
 // MARK: - Projekt
 
 let projURL = root.appendingPathComponent("Test.ldarena")
+// --device=fragment nazwy: test na innym wyjściu (np. wirtualnym), żeby nie przeszkadzać grającej aplikacji
+UserDefaults.standard.removeObject(forKey: "outputDeviceUID")
+if let d = args.first(where: { $0.hasPrefix("--device=") })?.dropFirst(9) {
+    if let dev = CoreAudioUtil.outputDevices().first(where: { $0.name.localizedCaseInsensitiveContains(String(d)) }) {
+        UserDefaults.standard.set(dev.uid, forKey: "outputDeviceUID")
+        log("Wyjście testu: \(dev.name)")
+    } else {
+        log("Brak wyjścia „\(d)” — test przerwany, żeby nie grać na domyślnym")
+        exit(2)
+    }
+}
+defer { UserDefaults.standard.removeObject(forKey: "outputDeviceUID") }
 let c = AppController(projectURL: projURL, startEngine: true)
 c.isLocked = false
 if let b = args.first(where: { $0.hasPrefix("--buffer=") }), let n = UInt32(b.dropFirst(9)) { c.setIOBuffer(n) }
@@ -284,7 +296,7 @@ for i in 0..<2000 {
     maxPlaying = max(maxPlaying, vc.playing)
     maxFading = max(maxFading, vc.fading)
     maxPaused = max(maxPaused, vc.paused)
-    if vc.playing + vc.paused > 1 { violations += 1 }
+    if vc.playing > 1 || vc.paused > 1 { violations += 1 }  // słyszalny najwyżej 1; zaparkowany w pauzie najwyżej 1
     pump(Double.random(in: 0.002...0.025))
     if i == 999 { log("  … 1000 wyzwoleń") }
 }
@@ -293,7 +305,7 @@ c.stopAll()
 let stopAt = HostClock.nowNanos()
 pump(0.1)
 let lastSound = tap.lastSoundNanos
-check(violations == 0, "Nigdy więcej niż 1 aktywny (słyszalny) dźwięk naraz (naruszenia: \(violations))")
+check(violations == 0, "Nigdy więcej niż 1 słyszalny dźwięk i 1 zaparkowany w pauzie (naruszenia: \(violations))")
 log("  Maks. jednocześnie: grające \(maxPlaying), wygaszane (40 ms) \(maxFading), pauza \(maxPaused)")
 check(maxFading <= 4 && maxPlaying <= 1, "Wygaszane ogony (40 ms) ograniczone pulą 4 głosów (maks. \(maxFading))")
 check(lastSound < stopAt &+ 20_000_000, "Po STOP cisza w ciągu \(fmt(max(0, (Double(lastSound) - Double(stopAt)) / 1e6))) ms")
@@ -386,6 +398,13 @@ _ = key(KeyMap.padKeyCodes[7]); pump(0.05); _ = key(KeyMap.keyG); _ = key(KeyMap
 check(c.engine.voiceCounts().paused == 0 && c.engine.nowPlaying() == nil, "STOP działa także w pauzie")
 _ = key(KeyMap.padKeyCodes[7]); pump(0.05); _ = key(KeyMap.keyT); _ = key(KeyMap.escape)
 check(c.engine.voiceCounts().fading == 0, "STOP przerywa trwający fade-out")
+_ = key(KeyMap.padKeyCodes[9]); pump(0.1); _ = key(KeyMap.keyT); pump(0.1)
+_ = key(KeyMap.padKeyCodes[7]); pump(0.1)
+let vcx = c.engine.voiceCounts()
+check(vcx.playing == 1 && vcx.paused == 1 && vcx.fading == 0, "Pad w trakcie fade-outu: wyciszany utwór od razu czeka w pauzie, gra tylko pad")
+_ = key(KeyMap.keyT); pump(0.05); _ = key(KeyMap.padKeyCodes[3]); _ = key(KeyMap.keyT); pump(0.02); _ = key(KeyMap.keyG); pump(0.1)
+check(c.engine.voiceCounts().playing <= 1, "G w trakcie fade-outu przy grającym padzie: słychać jeden utwór")
+c.stopAll()
 _ = key(KeyMap.padKeyCodes[9]); pump(0.1)
 _ = key(KeyMap.keyG)
 let e1 = c.engine.nowPlaying()?.elapsed ?? -1
@@ -397,8 +416,38 @@ pump(0.2)
 check(c.engine.nowPlaying()?.isPaused == false && (c.engine.nowPlaying()?.elapsed ?? 0) > e2 + 0.1, "G ponownie = wznowienie")
 _ = key(KeyMap.keyT)
 check(c.engine.voiceCounts().fading == 1, "T = fade-out rozpoczęty")
-waitFor(1.5, step: 0.01) { c.engine.nowPlaying() == nil }
-check(c.engine.nowPlaying() == nil, "Fade-out kończy się zatrzymaniem (0,5 s)")
+waitFor(1.5, step: 0.01) { c.engine.nowPlaying()?.isPaused == true }
+let parkedAt = c.engine.nowPlaying()?.elapsed ?? -1
+let parkedTok = c.engine.nowPlaying()?.token
+check(c.engine.nowPlaying()?.isPaused == true && c.engine.voiceCounts().fading == 0,
+      "Fade-out (0,5 s) kończy się pauzą, utwór nie znika")
+pump(0.2)
+check(abs((c.engine.nowPlaying()?.elapsed ?? 0) - parkedAt) < 0.001, "Po fade-oucie czas utworu stoi")
+let silentAfterFade = tap.lastSoundNanos < HostClock.nowNanos() &- 100_000_000
+check(silentAfterFade, "Po fade-oucie cisza na wyjściu")
+_ = key(KeyMap.padKeyCodes[0])   // krótki dżingiel na zaparkowanym utworze
+pump(0.05)
+check(c.engine.parkedToken() == parkedTok && c.engine.voiceCounts().playing == 1, "Pad gra, a wyciszony utwór czeka w pauzie")
+for i in 1...8 { _ = key(KeyMap.padKeyCodes[i % 8]); pump(0.01) }
+check(c.engine.parkedToken() == parkedTok, "Seria padów nie kasuje utworu czekającego w pauzie")
+_ = key(KeyMap.keyG)
+pump(0.3)
+let resumed = c.engine.nowPlaying()
+check(resumed?.token == parkedTok && resumed?.isPaused == false && c.engine.parkedToken() == nil,
+      "G wznawia wyciszony utwór (pady w tym czasie wygaszone)")
+check((resumed?.elapsed ?? 0) > parkedAt + 0.1 && (resumed?.elapsed ?? 0) < parkedAt + 0.6,
+      "Wznowienie od miejsca wyciszenia (\(fmt(parkedAt)) s → \(fmt(resumed?.elapsed ?? 0)) s)")
+pump(0.3)
+check(c.engine.voiceCounts().playing == 1 && tap.lastSoundNanos > HostClock.nowNanos() &- 50_000_000, "Po wznowieniu słychać utwór (głośność przywrócona)")
+_ = key(KeyMap.keyT)
+pump(0.1)
+_ = key(KeyMap.keyG)
+pump(0.3)
+check(c.engine.nowPlaying()?.isPaused == false && c.engine.voiceCounts().fading == 0, "G w trakcie fade-outu anuluje wyciszanie")
+_ = key(KeyMap.keyT)
+waitFor(1.5, step: 0.01) { c.engine.parkedToken() != nil }
+_ = key(KeyMap.space)
+check(c.engine.parkedToken() == nil && c.engine.nowPlaying() == nil, "STOP kasuje także utwór czekający w pauzie")
 let tb = ProcessInfo.processInfo.systemUptime
 _ = key(KeyMap.keyB, t: tb)
 _ = c.handleKeyUp(keyCode: KeyMap.keyB, timestamp: tb + 0.1)
@@ -433,6 +482,20 @@ c.playPlaylistItem(0)
 waitFor(8, step: 0.01) { order.last == 3 }
 obs.cancel()
 check(Array(order.suffix(4)) == [0, 1, 2, 3], "Kolejność 1 → 2 → 3 → 4 bez interwencji (\(order))")
+c.stopAll()
+// fade-out utworu playlisty → dżingiel z padu → G: utwór wraca i playlista dalej sama przechodzi dalej
+var order2: [Int] = []
+let obs2 = c.$playlistIndex.sink { if let i = $0 { order2.append(i) } }
+c.playPlaylistItem(1)
+pump(0.3)
+c.fadeOut()
+waitFor(1.5, step: 0.01) { c.engine.parkedToken() != nil }
+c.triggerPad(0)
+pump(0.9)
+c.togglePause()
+waitFor(5, step: 0.01) { order2.last == 2 }
+obs2.cancel()
+check(order2.last == 2, "Playlista: T → pad → G wznawia utwór, a po jego końcu gra następny (\(order2))")
 c.stopAll()
 
 // MARK: - F: zapis i ponowne otwarcie

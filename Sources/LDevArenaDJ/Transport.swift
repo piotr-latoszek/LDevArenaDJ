@@ -12,7 +12,7 @@ struct TransportBar: View {
             .frame(minWidth: 180, maxWidth: 300)
             .layoutPriority(1)
             PauseButton(transport: c.transport)
-            ConsoleButton(title: "FADE-OUT", key: "T · \(String(format: "%.1f", c.project.settings.fadeOutSeconds)) s",
+            ConsoleButton(title: "FADE-OUT", key: "T · \(String(format: "%.1f", c.project.settings.fadeOutSeconds)) s → pauza",
                           systemImage: "speaker.wave.1.fill", height: 76) { c.fadeOut() }
             ConsoleButton(title: "PRZYCISZ", key: "B · \(Int(c.project.settings.duckLevel * 100))%",
                           systemImage: "mic.fill", color: c.isDucked ? Theme.duck : Theme.panel2, active: c.isDucked, height: 76) { c.toggleDuck() }
@@ -55,9 +55,11 @@ struct PauseButton: View {
     @EnvironmentObject var c: AppController
 
     var body: some View {
-        ConsoleButton(title: transport.isPaused ? "WZNÓW" : "PAUZA", key: "G",
-                      systemImage: transport.isPaused ? "play.fill" : "pause.fill",
-                      color: transport.isPaused ? Theme.warn : Theme.panel2, active: transport.isPaused, height: 76) {
+        let resume = transport.parkedTitle != nil
+        ConsoleButton(title: resume ? "WZNÓW" : "PAUZA",
+                      key: resume ? "G · \(transport.parkedTitle ?? "")" : "G",
+                      systemImage: resume ? "play.fill" : "pause.fill",
+                      color: resume ? Theme.warn : Theme.panel2, active: resume, height: 76) {
             c.togglePause()
         }
     }

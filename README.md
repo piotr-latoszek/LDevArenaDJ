@@ -36,8 +36,8 @@ Projekt zapisuje się automatycznie po każdej zmianie. ⇧⌘S tworzy kopię pr
 | Q W E R / A S D F / Z X C V | pady 1–12 (układ jak siatka padów) |
 | 1 … 0, -, = | pady 1–12 |
 | **Spacja / Esc** | **STOP natychmiast** (Esc działa nawet w polu tekstowym) |
-| T | fade-out (czas ustawiany suwakiem „Fade”) |
-| G | pauza / wznów |
+| T | fade-out do pauzy: utwór cichnie i czeka (przycisk „WZNÓW”); pady grają normalnie, **G** wznawia go od tego miejsca |
+| G | pauza / wznów (wznawia też utwór wyciszony przez T; STOP kasuje wszystko) |
 | B | przyciszenie na czas mówienia: krótko = włącz/wyłącz, przytrzymaj = tylko na czas trzymania |
 | N | playlista: start / następny utwór |
 | ← / → | poprzedni / następny zestaw padów (pady stałe zostają) |

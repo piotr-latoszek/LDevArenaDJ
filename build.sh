@@ -45,6 +45,10 @@ PLIST
 codesign --force --deep --sign - "$OUT"
 codesign --verify --verbose=1 "$OUT"
 
+if [ "${NO_INSTALL:-0}" = "1" ]; then
+  echo "Gotowe (bez kopiowania na Biurko): $OUT"
+  exit 0
+fi
 DEST="$HOME/Desktop/$APP_NAME.app"
 rm -rf "$DEST"
 cp -R "$OUT" "$DEST"
